@@ -64,7 +64,14 @@ impl IpWatcher {
             ));
         }
         let (tx, rx) = broadcast::channel(Self::EVENT_CHANNEL_CAPACITY);
-        Ok((Self { config, providers, tx }, rx))
+        Ok((
+            Self {
+                config,
+                providers,
+                tx,
+            },
+            rx,
+        ))
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<IpEvent> {
@@ -123,8 +130,12 @@ impl WatchState {
 
         if successes.is_empty() {
             self.consecutive_failures += 1;
-            debug!(consecutive_failures = self.consecutive_failures, "all providers failed this poll");
-            if self.consecutive_failures >= self.failures_for_unreachable && self.current.is_some() {
+            debug!(
+                consecutive_failures = self.consecutive_failures,
+                "all providers failed this poll"
+            );
+            if self.consecutive_failures >= self.failures_for_unreachable && self.current.is_some()
+            {
                 self.candidate = None;
                 return Some(IpEvent::ProvidersUnreachable {
                     streak: self.consecutive_failures as u32,
@@ -137,7 +148,10 @@ impl WatchState {
 
         let observed = majority_of(&successes);
         let Some(observed) = observed else {
-            warn!(successes = successes.len(), failures, "providers disagree; keeping previous IP");
+            warn!(
+                successes = successes.len(),
+                failures, "providers disagree; keeping previous IP"
+            );
             self.candidate = None;
             return None;
         };
