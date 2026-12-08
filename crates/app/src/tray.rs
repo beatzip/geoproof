@@ -40,7 +40,6 @@ impl TrayController {
         let exit_restore = MenuItem::new("Exit (restore first)", true, None);
         let exit_no_restore = MenuItem::new("Exit (no restore)", true, None);
         let _ = menu.append_items(&[&status_item, &auto_item, &restore_item, &logs_item]);
-        // Debug-only escape hatch: no restore on exit (not in release).
         #[cfg(debug_assertions)]
         let _ = menu.append(&exit_no_restore);
         let _ = menu.append(&exit_restore);
@@ -78,6 +77,16 @@ impl TrayController {
             }
             Status::Busy => ("Status: applying...".to_string(), &self.icons.native),
             Status::Error(msg) => (format!("Status: error ({msg})"), &self.icons.error),
+            Status::DetectionUnavailable { streak } => (
+                format!(
+                    "Status: detection unavailable — keeping region (streak {streak})"
+                ),
+                &self.icons.native,
+            ),
+            Status::Degraded(msg) => (
+                format!("Status: degraded ({msg})"),
+                &self.icons.native,
+            ),
         };
         self.status_item.set_text(text);
         let _ = self.tray.set_icon(Some(icon.clone()));
@@ -111,8 +120,6 @@ impl TrayController {
         }
     }
 
-    /// Run the UI loop until `stop` is set: drain menu events, refresh the
-    /// status readout, pump Windows messages (hidden window: WM_ENDSESSION).
     pub fn run_loop(&mut self, tx: mpsc::Sender<TrayCommand>, stop: Arc<AtomicBool>) {
         while !stop.load(Ordering::SeqCst) {
             while let Ok(event) = MenuEvent::receiver().try_recv() {
@@ -122,7 +129,6 @@ impl TrayController {
             crate::sys::session_window::pump_once();
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        // One last drain so a click right before shutdown is not lost.
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             self.handle_menu_event(&event, &tx);
         }
