@@ -10,9 +10,15 @@ use tokio::time::{interval, MissedTickBehavior};
 use tracing::{debug, info, warn};
 
 /// Default seconds between polls of the external IP.
-pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
+///
+/// Kept short so a VPN connect is noticed within a few seconds. Provider
+/// HTTP timeouts (in the product binary) should stay <= this interval.
+pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(3);
 /// Default number of consecutive agreeing polls required to accept a new IP.
-pub const DEFAULT_CONFIRMATIONS: usize = 2;
+///
+/// 1 = react on the first majority sample (fast path for VPN). Raise to 2+
+/// only if a specific network produces single-poll false flips.
+pub const DEFAULT_CONFIRMATIONS: usize = 1;
 /// Default number of consecutive all-failed polls before Disconnected.
 pub const DEFAULT_FAILURES_FOR_DISCONNECT: usize = 3;
 

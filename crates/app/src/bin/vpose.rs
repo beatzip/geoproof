@@ -213,28 +213,36 @@ async fn app_main() -> ExitCode {
     // disagree about the address family. Consensus is a strict majority
     // among the providers that ANSWERED, so one permanently blocked
     // endpoint does not blind the watcher.
+    //
+    // Fast path: 3 s poll + 1 confirmation + 2 s HTTP timeout ≈ region
+    // change within a few seconds of a stable VPN exit IP.
+    let provider_timeout = Duration::from_secs(2);
     let providers: Vec<Arc<dyn watcher::IpProvider>> = vec![
         Arc::new(watcher::HttpProvider::new(
             "https://api.ipify.org",
-            Duration::from_secs(5),
+            provider_timeout,
         )),
         Arc::new(watcher::HttpProvider::new(
             "https://ifconfig.me/ip",
-            Duration::from_secs(5),
+            provider_timeout,
         )),
         Arc::new(watcher::HttpProvider::new(
             "https://icanhazip.com",
-            Duration::from_secs(5),
+            provider_timeout,
         )),
     ];
-    let (ip_watcher, events_rx) =
-        match watcher::IpWatcher::new(watcher::IpWatcherConfig::default(), providers) {
-            Ok(pair) => pair,
-            Err(e) => {
-                tracing::error!(error = %e, "watcher init failed");
-                return ExitCode::FAILURE;
-            }
-        };
+    let watcher_cfg = watcher::IpWatcherConfig {
+        interval: Duration::from_secs(3),
+        confirmations: 1,
+        failures_for_disconnect: 3,
+    };
+    let (ip_watcher, events_rx) = match watcher::IpWatcher::new(watcher_cfg, providers) {
+        Ok(pair) => pair,
+        Err(e) => {
+            tracing::error!(error = %e, "watcher init failed");
+            return ExitCode::FAILURE;
+        }
+    };
     tokio::spawn(async move {
         ip_watcher.run().await;
     });
