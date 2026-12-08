@@ -1,6 +1,5 @@
-//! Orchestration stage 6.1 — see repository history for full module.
-//! Temporary minimal stub so the tree builds while the full body is restored.
-
-pub use self::body::*;
-#[path = "orchestrator_body.rs"]
-mod body;
+//! Orchestration (Stage 6.1) — body split across include parts for transport.
+include!("_orch_part1.inc");
+include!("_orch_part2.inc");
+include!("_orch_part3.inc");
+include!("_orch_part4.inc");
