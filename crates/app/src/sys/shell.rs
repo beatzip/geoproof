@@ -1,6 +1,5 @@
 //! Shell helpers: open a folder in Explorer, and self-elevation via
-//! ShellExecuteW `runas` (autostart install only — the scheduled task
-//! itself needs no elevation at logon).
+//! ShellExecuteW `runas` (tray start + autostart install).
 
 use windows::core::PCWSTR;
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -33,6 +32,9 @@ pub fn open_in_explorer(path: &std::path::Path) -> Result<(), String> {
 
 /// Re-run the current executable with `args` under the UAC prompt
 /// ("runas"). Fire-and-forget: the elevated child does its own reporting.
+///
+/// Callers must not hold the single-instance mutex when invoking this: the
+/// child needs to acquire it after the parent exits.
 pub fn runas_self(args: &[&str]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
     let params = args

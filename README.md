@@ -5,6 +5,18 @@ Desktop helper (Windows 10/11, Rust) that watches the machine's external IP
 settings (timezone, locale). On VPN disconnect or app exit the original
 settings are restored automatically.
 
+## Quick start
+
+1. Download `vpose.exe` from [Releases](https://github.com/beatzip/geoproof/releases).
+2. Double-click it — accept the **one** UAC prompt (timezone needs admin).
+3. Wait until the tray shows **Status: native** (home IP learned).
+4. Connect the VPN → within ~30–45 s status becomes **connected (CC)** and
+   Windows timezone/locale follow the exit country.
+5. Disconnect VPN or Exit from the tray → originals are restored.
+
+Optional: `vpose.exe --autostart install` so the app starts elevated at logon
+without another UAC prompt.
+
 ## Layout
 
 - `crates/shared` — common types ([IpEvent])
@@ -37,23 +49,31 @@ Build and test from the repository root:
     cargo clippy --workspace --all-targets -- -D warnings
     cargo fmt --all -- --check
 
+Release binary:
+
+    cargo build --release -p app --bin vpose
+    # → target/release/vpose.exe
+
 ## Install / autostart / remove
 
-`vpose.exe` runs elevated (timezone + service changes require an admin
-token). Stage 6 ships the monolith: the tray UI and the orchestration
+`vpose.exe` needs an elevated token for timezone changes. A normal
+double-click **auto-elevates** via UAC (`ShellExecuteW` runas) before the
+tray starts. Stage 6 ships the monolith: the tray UI and the orchestration
 logic live in the same elevated binary; the tray/service split
 (named pipe + allowlist) is planned for stage 7.
 
+    vpose.exe                         # run now; UAC once if not elevated
     vpose.exe --autostart install     # creates the "VPosE" scheduled task
                                       # (ONLOGON, HIGHEST); asks UAC once
     vpose.exe --autostart status      # exit 0 = installed, 1 = not installed
-    vpose.exe                         # run now (tray + orchestration)
     vpose.exe --autostart uninstall   # remove the scheduled task
 
 What the task does: at logon Windows starts `vpose.exe --run` with the
 highest privileges **without a UAC prompt** (UAC is only asked once, at
 `install` time). A second instance of the app is refused via a global
 named mutex.
+
+Debug without elevation: set `VPOSE_NO_ELEVATE=1` (timezone apply will fail).
 
 Data lives in `%LOCALAPPDATA%\vpose\`: `snapshot.json` (originals),
 `snapshot.lock` (process lock + heartbeat), `logs\vpose.log`
@@ -73,10 +93,11 @@ detects the stale snapshot and restores before doing anything else.
 - **broadcast channel over watch**: events are a chronological log of rare
   state transitions; watch coalesces values, so a slow subscriber could miss
   an intermediate Changed. broadcast preserves every event (bounded queue).
-- **Consensus**: a poll is only trusted when all providers agree; any
-  disagreement or failure keeps the previous value (logged at warn).
+- **Consensus**: a poll is only trusted when a strict majority of the
+  providers that *answered* agree; a permanently blocked endpoint does not
+  blind the watcher. Disagreement keeps the previous value (logged at warn).
 - **Debounce**: a new IP must be confirmed by config.confirmations (default 2)
-  consecutive unanimous polls before Changed is emitted; intermediate values
+  consecutive majority polls before Changed is emitted; intermediate values
   are logged at debug. The first detected IP emits Connected immediately.
 - **Disconnected**: emitted once when every provider fails for
   failures_for_disconnect (default 3) consecutive polls while an IP was known;
@@ -85,6 +106,9 @@ detects the stale snapshot and restores before doing anything else.
 - **Crash safety**: originals are saved once before the first apply; the
   snapshot is cleared only when every planned restore write succeeded —
   a partial restore is retried on the next start.
+- **Elevation**: tray path self-elevates before taking the instance mutex so
+  double-click works; autostart task uses `/RL HIGHEST` for silent elevated
+  starts at logon.
 - **Stage map**: stage 6 = monolith (one elevated binary); stage 7 = tray
   without admin rights + privileged backend over a named pipe with an
   allowlist.

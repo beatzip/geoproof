@@ -13,7 +13,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--autostart") => autostart_cli(&args),
-        Some("--run") => run_app(),
+        Some("--run") => run_app(&args),
         Some("--help") | Some("-h") => {
             print_usage();
             ExitCode::SUCCESS
@@ -24,7 +24,7 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
         // No args and --run both mean "run the tray application".
-        _ => run_app(),
+        _ => run_app(&args),
     }
 }
 
@@ -32,11 +32,14 @@ fn print_usage() {
     println!(
         "VPosE — region follow for VPN (stage 6)\n\
          Usage:\n\
-         \x20 vpose.exe                     run the tray application\n\
+         \x20 vpose.exe                     run the tray application (UAC once if needed)\n\
          \x20 vpose.exe --run               run the tray application (from Task Scheduler)\n\
          \x20 vpose.exe --autostart install    create the logon task (UAC if needed)\n\
          \x20 vpose.exe --autostart uninstall  remove the logon task\n\
-         \x20 vpose.exe --autostart status     exit 0 when the task exists, 1 otherwise"
+         \x20 vpose.exe --autostart status     exit 0 when the task exists, 1 otherwise\n\
+         \n\
+         Env:\n\
+         \x20 VPOSE_NO_ELEVATE=1            skip auto-elevation (debug only)"
     );
 }
 
@@ -83,7 +86,30 @@ fn autostart_cli(args: &[String]) -> ExitCode {
     }
 }
 
-fn run_app() -> ExitCode {
+fn run_app(args: &[String]) -> ExitCode {
+    // Timezone apply needs an elevated token. Elevate BEFORE the
+    // single-instance mutex so the child can acquire it after we exit.
+    // Task Scheduler already starts us with HIGHEST; VPOSE_NO_ELEVATE
+    // skips the prompt for local debugging of the non-admin path.
+    #[cfg(windows)]
+    {
+        let skip = std::env::var_os("VPOSE_NO_ELEVATE").is_some();
+        if !skip && !apply::WindowsAdminCheck.is_admin() {
+            let pass: Vec<&str> = args.iter().map(String::as_str).collect();
+            match app::sys::shell::runas_self(&pass) {
+                Ok(()) => return ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    eprintln!(
+                        "VPosE needs administrator rights to change the system timezone.\n\
+                         Accept the UAC prompt, or run: vpose.exe --autostart install"
+                    );
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+    }
+
     // Hide the console window the Task Scheduler leaves visible; CLI
     // subcommands keep their output because they return before this.
     app::sys::console::hide_window();
@@ -96,6 +122,12 @@ fn run_app() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    if apply::WindowsAdminCheck.is_admin() {
+        tracing::info!("running elevated; timezone apply enabled");
+    } else {
+        tracing::warn!("running without admin rights; timezone apply will be refused");
+    }
 
     // Single instance across all user sessions.
     let _mutex = match app::sys::single_instance::SingleInstance::acquire(
@@ -161,10 +193,6 @@ async fn app_main() -> ExitCode {
         reader,
         clock,
     );
-
-    if !apply::WindowsAdminCheck.is_admin() {
-        tracing::warn!("running without admin rights; timezone apply will be refused");
-    }
 
     // Crash restore happens strictly BEFORE the watcher starts: otherwise
     // the first ip event could capture VPN state as the new originals.
