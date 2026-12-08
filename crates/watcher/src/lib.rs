@@ -6,7 +6,7 @@ mod providers;
 mod watcher;
 
 pub use providers::{HttpProvider, IpProvider, MockProvider, ProviderError};
-pub use shared::IpEvent;
+pub use shared::{DetectionConfidence, IpEvent};
 pub use watcher::{IpWatcher, IpWatcherConfig, WatcherError};
 
 #[cfg(test)]
